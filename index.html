@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HDRI Sky KPI Viewer — Qwantani mid-morning</title>
+<style>
+  :root{
+    --surface-0:#111214; --surface-1:#191919; --surface-2:#232426; --line:#333539;
+    --text-primary:#efefef; --text-secondary:#9c9c9c;
+    --series-1:#338ced; --accent:#e76624;
+    --radius:10px;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--surface-0);color:var(--text-primary);font-size:14px;line-height:1.45}
+  header{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;justify-content:space-between;padding:18px 24px 10px}
+  header h1{font-size:19px;margin:0;font-weight:650;letter-spacing:.2px}
+  header p{margin:2px 0 0;color:var(--text-secondary);font-size:13px}
+  .file-btn{background:var(--surface-2);border:1px solid var(--line);color:var(--text-primary);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px}
+  .file-btn:hover{border-color:var(--series-1)}
+  main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:16px;padding:8px 24px 24px}
+  @media (max-width:1000px){main{grid-template-columns:1fr}}
+  .card{background:var(--surface-1);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .card h2{font-size:13px;font-weight:600;margin:0 0 10px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.6px}
+  #viewer{position:relative;height:460px;padding:0;overflow:hidden}
+  #viewer canvas{display:block;width:100%;height:100%;border-radius:var(--radius)}
+  #viewer .hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:#cfcfcf;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px;pointer-events:none}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-secondary)}
+  .controls{display:grid;grid-template-columns:auto 1fr auto;gap:8px 12px;align-items:center;margin-top:12px}
+  .controls label{color:var(--text-secondary);font-size:13px}
+  .controls output{font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
+  input[type=range]{width:100%;accent-color:var(--series-1)}
+  .toggles{display:flex;gap:16px;margin-top:10px;flex-wrap:wrap;color:var(--text-secondary);font-size:13px}
+  .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi{background:var(--surface-2);border-radius:8px;padding:10px 12px;position:relative}
+  .kpi .label{font-size:12px;color:var(--text-secondary)}
+  .kpi .value{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:2px}
+  .kpi .unit{font-size:12px;color:var(--text-secondary);font-weight:400;margin-left:3px}
+  .kpi .sub{font-size:11.5px;color:var(--text-secondary);margin-top:2px}
+  .kpi[title]{cursor:help}
+  #pano-wrap{position:relative}
+  #pano{width:100%;display:block;border-radius:6px;cursor:crosshair;image-rendering:auto}
+  #readout{margin-top:8px;font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums;min-height:18px}
+  .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 24px 24px}
+  @media (max-width:1000px){.charts{grid-template-columns:1fr}}
+  .chart{position:relative}
+  .chart svg{width:100%;height:240px;display:block;overflow:visible}
+  .axis text{fill:var(--text-secondary);font-size:11px}
+  .axis line,.axis path{stroke:var(--line)}
+  .grid line{stroke:#2a2c2f}
+  .tip{position:absolute;pointer-events:none;background:#000c;border:1px solid var(--line);color:var(--text-primary);padding:6px 9px;border-radius:6px;font-size:12px;white-space:nowrap;opacity:0;transition:opacity .08s;font-variant-numeric:tabular-nums}
+  details{margin-top:10px;color:var(--text-secondary);font-size:12.5px}
+  details table{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
+  details td,details th{border-bottom:1px solid var(--line);padding:3px 6px;text-align:right}
+  details th:first-child,details td:first-child{text-align:left}
+  .wide{grid-column:1/-1}
+  footer{padding:0 24px 28px;color:var(--text-secondary);font-size:12px}
+  footer a{color:var(--series-1)}
+  .note{font-size:12px;color:var(--text-secondary);margin:10px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>HDRI Sky KPI Viewer</h1>
+    <p id="subtitle">Chargement de la HDRI…</p>
+  </div>
+  <div>
+    <label class="file-btn" for="file">Charger un autre .hdr</label>
+    <input id="file" type="file" accept=".hdr" hidden>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="card" id="viewer">
+      <div id="loading">Chargement…</div>
+      <div class="hint">Glisser pour tourner · molette pour zoomer</div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="controls">
+        <label for="exposure">Exposition</label>
+        <input id="exposure" type="range" min="-6" max="4" step="0.1" value="-1">
+        <output id="expOut">-1.0 EV</output>
+        <label for="north">Décalage Nord</label>
+        <input id="north" type="range" min="0" max="359" step="1" value="0">
+        <output id="northOut">0°</output>
+      </div>
+      <div class="toggles">
+        <label><input type="checkbox" id="showSun" checked> Repère soleil</label>
+        <label><input type="checkbox" id="autoRotate"> Rotation auto</label>
+      </div>
+      <p class="note">Le décalage Nord indique quelle colonne de la panorama pointe vers le Nord, pour corriger l'azimut du soleil (par défaut 0° = bord gauche de l'image).</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Panorama équirectangulaire</h2>
+      <div id="pano-wrap"><canvas id="pano"></canvas></div>
+      <div id="readout">Cliquer ou survoler l'image pour lire la luminance d'un point.</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>KPIs photométriques</h2>
+      <div class="kpis" id="kpis"></div>
+      <p class="note">Luminances en unités relatives du fichier (HDRI non calibrée en cd/m²). Les ratios et pourcentages sont indépendants de l'échelle.</p>
+    </div>
+  </section>
+</main>
+
+<div class="charts">
+  <div class="card chart" id="histCard">
+    <h2>Distribution de luminance (part de la sphère)</h2>
+    <svg id="hist"></svg><div class="tip" id="histTip"></div>
+    <details><summary>Voir les données</summary><table id="histTable"></table></details>
+  </div>
+  <div class="card chart" id="profCard">
+    <h2>Luminance moyenne par élévation (échelle log)</h2>
+    <svg id="prof"></svg><div class="tip" id="profTip"></div>
+    <details><summary>Voir les données</summary><table id="profTable"></table></details>
+  </div>
+</div>
+
+<footer>
+  HDRI « Qwantani (mid-morning) » — <a href="https://polyhaven.com/" target="_blank" rel="noopener">Poly Haven</a> (CC0). Rendu : <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>. Tous les KPIs sont calculés dans le navigateur à partir des données HDR brutes.
+</footer>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const DEFAULT_HDR = 'assets/qwantani_mid_morning_1k.hdr';
+const $ = id => document.getElementById(id);
+
+/* ---------------- Three.js viewer ---------------- */
+const viewer = $('viewer');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.5;
+viewer.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+camera.position.set(0, 0, 0.01);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableZoom = false; controls.enablePan = false;
+controls.rotateSpeed = -0.35; controls.enableDamping = true;
+renderer.domElement.addEventListener('wheel', e => {
+  e.preventDefault();
+  camera.fov = THREE.MathUtils.clamp(camera.fov + e.deltaY * 0.03, 25, 100);
+  camera.updateProjectionMatrix();
+}, { passive: false });
+
+// sun marker (ring sprite)
+const ringCanvas = document.createElement('canvas'); ringCanvas.width = ringCanvas.height = 128;
+{ const g = ringCanvas.getContext('2d'); g.strokeStyle = '#e76624'; g.lineWidth = 8;
+  g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke(); }
+const sunMarker = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(ringCanvas), depthTest: false, toneMapped: false }));
+sunMarker.scale.setScalar(4); scene.add(sunMarker);
+
+function resize() {
+  const w = viewer.clientWidth, h = viewer.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(viewer);
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+/* --------- geometry helpers (three.js equirect convention) --------- */
+// pixel (x,y) -> elevation (deg, +up) and image azimuth (deg from left edge)
+const pixEl = (y, H) => 90 - (y + 0.5) / H * 180;
+const pixAz = (x, W) => (x + 0.5) / W * 360;
+function dirFromElAz(elDeg, azDeg) {
+  const el = THREE.MathUtils.degToRad(elDeg);
+  const phi = THREE.MathUtils.degToRad(azDeg) - Math.PI; // u-0.5 in radians*2π
+  return new THREE.Vector3(Math.cos(el) * Math.cos(phi), Math.sin(el), Math.cos(el) * Math.sin(phi));
+}
+
+/* ---------------- KPI computation ---------------- */
+let state = null;
+
+function computeKPIs(img) {
+  const { width: W, height: H, data } = img;
+  const ch = Math.round(data.length / (W * H));
+  const n = W * H;
+  const L = new Float32Array(n);
+  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = data[i * ch], g = data[i * ch + 1], b = data[i * ch + 2];
+    R[i] = r; G[i] = g; B[i] = b;
+    L[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  // solid angle per pixel ∝ sin(theta), theta from zenith
+  const dOmega = (2 * Math.PI / W) * (Math.PI / H);
+  const sinT = new Float32Array(H), cosT = new Float32Array(H);
+  for (let y = 0; y < H; y++) { const t = (y + 0.5) / H * Math.PI; sinT[y] = Math.sin(t); cosT[y] = Math.cos(t); }
+
+  // peak + sun centroid (luminance-weighted, pixels > 50% of peak)
+  let maxL = 0, maxI = 0, minPos = Infinity;
+  for (let i = 0; i < n; i++) { if (L[i] > maxL) { maxL = L[i]; maxI = i; } if (L[i] > 0 && L[i] < minPos) minPos = L[i]; }
+  let sx = 0, sy = 0, sz = 0;
+  for (let i = 0; i < n; i++) if (L[i] > 0.5 * maxL) {
+    const y = (i / W) | 0, x = i % W;
+    const d = dirFromElAz(pixEl(y, H), pixAz(x, W)).multiplyScalar(L[i]);
+    sx += d.x; sy += d.y; sz += d.z;
+  }
+  const sunDir = new THREE.Vector3(sx, sy, sz).normalize();
+  const sunEl = THREE.MathUtils.radToDeg(Math.asin(sunDir.y));
+  let sunAz = THREE.MathUtils.radToDeg(Math.atan2(sunDir.z, sunDir.x) + Math.PI);
+  sunAz = (sunAz + 360) % 360;
+
+  // integrals
+  const SUN_CAP = Math.cos(THREE.MathUtils.degToRad(3)); // 3° half-angle cap around the sun
+  let Etot = 0, Esun = 0, Eh = 0, EhSun = 0, skyLw = 0, skyW = 0, gndLw = 0, gndW = 0;
+  let logSum = 0, wSum = 0;
+  let dX = 0, dY = 0, dZ = 0; // diffuse sky XYZ for CCT
+  const bins = new Float64Array(32); const BMIN = -14, BW = 1; // log2 bins
+  const prof = Array.from({ length: 36 }, () => ({ lw: 0, w: 0 })); // 5° bands
+  const v = new THREE.Vector3();
+  for (let y = 0; y < H; y++) {
+    const el = pixEl(y, H), w = sinT[y] * dOmega, up = cosT[y];
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x, l = L[i];
+      const e = l * w; Etot += e;
+      v.copy(dirFromElAz(el, pixAz(x, W)));
+      const inSun = v.dot(sunDir) > SUN_CAP;
+      if (inSun) Esun += e;
+      if (el > 0) {
+        skyLw += e; skyW += w;
+        Eh += e * up; if (inSun) EhSun += e * up;
+        if (!inSun) { // linear sRGB -> XYZ
+          const r = R[i] * w, g = G[i] * w, b = B[i] * w;
+          dX += 0.4124 * r + 0.3576 * g + 0.1805 * b;
+          dY += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          dZ += 0.0193 * r + 0.1192 * g + 0.9505 * b;
+        }
+      } else { gndLw += e; gndW += w; }
+      logSum += Math.log(1e-6 + l) * w; wSum += w;
+      const b = Math.floor((Math.log2(Math.max(l, 1e-12)) - BMIN) / BW);
+      bins[Math.min(Math.max(b, 0), bins.length - 1)] += w;
+      const p = Math.min(35, Math.floor((el + 90) / 5)); prof[p].lw += e; prof[p].w += w;
+    }
+  }
+  const cx = dX / (dX + dY + dZ), cy = dY / (dX + dY + dZ);
+  const nn = (cx - 0.3320) / (0.1858 - cy);
+  const cct = 449 * nn ** 3 + 3525 * nn ** 2 + 6823.3 * nn + 5520.33; // McCamy
+  const logAvg = Math.exp(logSum / wSum);
+  const totalW = 4 * Math.PI;
+
+  return {
+    W, H, L, maxL, minPos, maxI, sunDir, sunEl, sunAz,
+    sunShare: Esun / Etot,
+    Eh, diffuseFrac: (Eh - EhSun) / Eh,
+    skyMean: skyLw / skyW, gndMean: gndLw / gndW,
+    dr: Math.log2(maxL / minPos), cct, logAvg,
+    suggestedEV: Math.log2(0.18 / logAvg),
+    hist: Array.from(bins, (w, k) => ({ lo: BMIN + k * BW, hi: BMIN + (k + 1) * BW, pct: 100 * w / totalW })),
+    profile: prof.map((p, k) => ({ el0: -90 + k * 5, el1: -85 + k * 5, mean: p.w ? p.lw / p.w : 0 }))
+  };
+}
+
+/* ---------------- KPI rendering ---------------- */
+const fmt = (x, d = 2) => {
+  if (!isFinite(x)) return '—';
+  const a = Math.abs(x);
+  if (a >= 1e7) return x.toExponential(2).replace('e+', '×10^');
+  if (a >= 1e3) return Math.round(x).toLocaleString('fr-FR');
+  return x.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: a < 10 ? d : 0 });
+};
+function renderKPIs() {
+  const k = state, north = +$('north').value;
+  const az = (k.sunAz - north + 360) % 360;
+  const items = [
+    ['Élévation du soleil', fmt(k.sunEl, 1), '°', 'Hauteur angulaire au-dessus de l\'horizon', 'Centroïde pondéré des pixels > 50 % du pic'],
+    ['Azimut du soleil', fmt(az, 1), '°', north ? 'Corrigé du décalage Nord' : 'Depuis le bord gauche de l\'image', 'Ajustez le décalage Nord pour un azimut géographique'],
+    ['Plage dynamique', fmt(k.dr, 1), 'EV', `Pic / plus faible pixel non nul`, 'log2(Lmax / Lmin)'],
+    ['Part d\'énergie du soleil', fmt(100 * k.sunShare, 1), '%', 'Cap de 3° autour du soleil', 'Part du rayonnement total (sphère entière)'],
+    ['Fraction diffuse', fmt(100 * k.diffuseFrac, 1), '%', 'Éclairement horizontal hors soleil', 'Rapport diffus / global sur un plan horizontal'],
+    ['Ratio ciel / sol', fmt(k.skyMean / k.gndMean, 1), '×', 'Luminance moyenne hémisphère haut / bas', 'Moyennes pondérées par l\'angle solide'],
+    ['Température de couleur du ciel', fmt(Math.round(k.cct), 0), 'K', 'Ciel diffus (soleil exclu)', 'Formule de McCamy sur xy CIE 1931'],
+    ['Exposition suggérée', (k.suggestedEV >= 0 ? '+' : '') + fmt(k.suggestedEV, 1), 'EV', 'Clé 18 % sur la moyenne log', 'Exposition pour ramener la moyenne log à 0,18'],
+    ['Luminance de crête', fmt(k.maxL, 0), 'u.r.', 'Pixel le plus brillant', 'Unités relatives du fichier'],
+    ['Éclairement horizontal', fmt(k.Eh, 1), 'u.r.', '∫ L·cosθ dω sur l\'hémisphère haut', 'Unités relatives × sr'],
+  ];
+  $('kpis').innerHTML = items.map(([l, v, u, s, t]) =>
+    `<div class="kpi" title="${t}"><div class="label">${l}</div><div class="value">${v}<span class="unit">${u}</span></div><div class="sub">${s}</div></div>`).join('');
+}
+
+/* ---------------- 2D panorama ---------------- */
+const pano = $('pano'), pctx = pano.getContext('2d');
+let panoImg = null;
+function aces(x) { return Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14))); }
+function srgb(c) { return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+function drawPano() {
+  const { W, H } = state, data = state.img.data, ch = Math.round(data.length / (W * H));
+  const ev = Math.pow(2, +$('exposure').value);
+  pano.width = W; pano.height = H;
+  if (!panoImg || panoImg.width !== W) panoImg = pctx.createImageData(W, H);
+  const o = panoImg.data;
+  const lut = new Uint8ClampedArray(4096);
+  for (let i = 0; i < 4096; i++) lut[i] = 255 * srgb(i / 4095);
+  for (let i = 0, n = W * H; i < n; i++) {
+    o[i * 4] = lut[(aces(data[i * ch] * ev) * 4095) | 0];
+    o[i * 4 + 1] = lut[(aces(data[i * ch + 1] * ev) * 4095) | 0];
+    o[i * 4 + 2] = lut[(aces(data[i * ch + 2] * ev) * 4095) | 0];
+    o[i * 4 + 3] = 255;
+  }
+  pctx.putImageData(panoImg, 0, 0);
+  // horizon
+  pctx.strokeStyle = 'rgba(255,255,255,.35)'; pctx.setLineDash([6, 6]); pctx.lineWidth = 1;
+  pctx.beginPath(); pctx.moveTo(0, H / 2); pctx.lineTo(W, H / 2); pctx.stroke(); pctx.setLineDash([]);
+  // north line
+  const nx = +$('north').value / 360 * W;
+  if (+$('north').value) { pctx.strokeStyle = 'rgba(255,255,255,.6)'; pctx.beginPath(); pctx.moveTo(nx, 0); pctx.lineTo(nx, H); pctx.stroke();
+    pctx.fillStyle = '#fff'; pctx.font = '600 13px system-ui'; pctx.fillText('N', nx + 4, 16); }
+  if ($('showSun').checked) {
+    const sx = state.sunAz / 360 * W, sy = (90 - state.sunEl) / 180 * H;
+    pctx.strokeStyle = '#191919'; pctx.lineWidth = 5; pctx.beginPath(); pctx.arc(sx, sy, 13, 0, 7); pctx.stroke();
+    pctx.strokeStyle = '#e76624'; pctx.lineWidth = 2.5; pctx.beginPath(); pctx.arc(sx, sy, 13, 0, 7); pctx.stroke();
+  }
+}
+function readAt(ev) {
+  if (!state) return;
+  const r = pano.getBoundingClientRect();
+  const x = Math.floor((ev.clientX - r.left) / r.width * state.W), y = Math.floor((ev.clientY - r.top) / r.height * state.H);
+  if (x < 0 || y < 0 || x >= state.W || y >= state.H) return;
+  const l = state.L[y * state.W + x];
+  const az = (pixAz(x, state.W) - +$('north').value + 360) % 360;
+  $('readout').textContent = `Élévation ${fmt(pixEl(y, state.H), 1)}° · Azimut ${fmt(az, 1)}° · Luminance ${fmt(l, 3)} u.r. · ${fmt(l / state.skyMean, 2)}× la moyenne du ciel`;
+}
+pano.addEventListener('mousemove', readAt);
+pano.addEventListener('click', e => { readAt(e);
+  const r = pano.getBoundingClientRect();
+  const az = (e.clientX - r.left) / r.width * 360, el = 90 - (e.clientY - r.top) / r.height * 180;
+  const d = dirFromElAz(el, az); camera.position.copy(d.multiplyScalar(-0.01)); controls.update();
+});
+
+/* ---------------- charts (SVG, hand-built) ---------------- */
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+
+function frame(svg) {
+  svg.innerHTML = '';
+  const W = svg.clientWidth || 500, H = 240, m = { l: 46, r: 12, t: 8, b: 34 };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  return { W, H, m, iw: W - m.l - m.r, ih: H - m.t - m.b };
+}
+function tipAt(tip, card, evt, html) {
+  const r = card.getBoundingClientRect();
+  tip.innerHTML = html; tip.style.opacity = 1;
+  let x = evt.clientX - r.left + 12, y = evt.clientY - r.top - 36;
+  if (x + tip.offsetWidth > r.width - 6) x = evt.clientX - r.left - tip.offsetWidth - 12;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+
+function drawHist() {
+  const svg = $('hist'), tip = $('histTip'), card = $('histCard');
+  const data = state.hist.filter((_, i, a) => a.slice(i).some(d => d.pct > 0) && a.slice(0, i + 1).some(d => d.pct > 0));
+  const f = frame(svg), maxP = Math.max(...data.map(d => d.pct));
+  const yMax = Math.ceil(maxP / 10) * 10;
+  const g = el('g', { transform: `translate(${f.m.l},${f.m.t})` }, svg);
+  const gy = el('g', { class: 'grid' }, g), ax = el('g', { class: 'axis' }, g);
+  for (let t = 0; t <= yMax; t += yMax <= 20 ? 5 : 10) {
+    const y = f.ih - t / yMax * f.ih;
+    el('line', { x1: 0, x2: f.iw, y1: y, y2: y }, gy);
+    el('text', { x: -8, y: y + 4, 'text-anchor': 'end' }, ax).textContent = fmt(t, 0) + ' %';
+  }
+  const bw = f.iw / data.length;
+  data.forEach((d, i) => {
+    const h = d.pct / yMax * f.ih, x = i * bw + 1, w = Math.max(1, bw - 2), y = f.ih - h;
+    const r = Math.min(4, w / 2, h);
+    const path = h > 0 ? `M${x},${f.ih} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${f.ih} Z` : '';
+    if (path) el('path', { d: path, fill: 'var(--series-1)' }, g);
+    const hit = el('rect', { x: i * bw, y: 0, width: bw, height: f.ih, fill: 'transparent' }, g);
+    hit.addEventListener('mousemove', e => tipAt(tip, card, e, `L ∈ [${fmt(2 ** d.lo, 3)} ; ${fmt(2 ** d.hi, 3)}] u.r.<br><b>${fmt(d.pct, 2)} %</b> de la sphère`));
+    hit.addEventListener('mouseleave', () => tip.style.opacity = 0);
+    if (d.lo % 2 === 0) el('text', { x: i * bw, y: f.ih + 16, 'text-anchor': 'middle' }, ax).textContent = d.lo;
+  });
+  el('line', { x1: 0, x2: f.iw, y1: f.ih, y2: f.ih, stroke: '#555' }, g);
+  el('text', { x: f.iw / 2, y: f.ih + 31, 'text-anchor': 'middle' }, ax).textContent = 'log₂ luminance (EV relatif) — la queue à droite est le disque solaire';
+  $('histTable').innerHTML = '<tr><th>Bin log₂ L</th><th>% sphère</th></tr>' +
+    data.map(d => `<tr><td>${d.lo} → ${d.hi}</td><td>${fmt(d.pct, 2)}</td></tr>`).join('');
+}
+
+function drawProfile() {
+  const svg = $('prof'), tip = $('profTip'), card = $('profCard');
+  const data = state.profile.filter(d => d.mean > 0);
+  const f = frame(svg);
+  const lg = data.map(d => Math.log10(d.mean));
+  const y0 = Math.floor(Math.min(...lg)), y1 = Math.ceil(Math.max(...lg));
+  const X = e => (e + 90) / 180 * f.iw, Y = v => f.ih - (Math.log10(v) - y0) / (y1 - y0) * f.ih;
+  const g = el('g', { transform: `translate(${f.m.l},${f.m.t})` }, svg);
+  const gy = el('g', { class: 'grid' }, g), ax = el('g', { class: 'axis' }, g);
+  for (let p = y0; p <= y1; p++) {
+    el('line', { x1: 0, x2: f.iw, y1: Y(10 ** p), y2: Y(10 ** p) }, gy);
+    el('text', { x: -8, y: Y(10 ** p) + 4, 'text-anchor': 'end' }, ax).textContent = p >= -2 && p <= 3 ? fmt(10 ** p, p < 0 ? -p : 0) : `1e${p}`;
+  }
+  for (let e = -90; e <= 90; e += 30) el('text', { x: X(e), y: f.ih + 16, 'text-anchor': 'middle' }, ax).textContent = e + '°';
+  el('line', { x1: X(0), x2: X(0), y1: 0, y2: f.ih, stroke: '#555', 'stroke-dasharray': '4 4' }, g);
+  el('text', { x: X(0) + 4, y: 12, fill: 'var(--text-secondary)', 'font-size': 11 }, g).textContent = 'horizon';
+  el('line', { x1: 0, x2: f.iw, y1: f.ih, y2: f.ih, stroke: '#555' }, g);
+  el('text', { x: f.iw / 2, y: f.ih + 31, 'text-anchor': 'middle' }, ax).textContent = 'Élévation (sol ← → zénith)';
+  const pts = data.map(d => [X((d.el0 + d.el1) / 2), Y(d.mean)]);
+  el('path', { d: 'M' + pts.map(p => p.join(',')).join('L'), fill: 'none', stroke: 'var(--series-1)', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
+  // sun band marker
+  el('line', { x1: X(state.sunEl), x2: X(state.sunEl), y1: 0, y2: f.ih, stroke: '#e76624', 'stroke-width': 1.5 }, g);
+  el('text', { x: X(state.sunEl) + 4, y: f.ih - 6, fill: 'var(--text-secondary)', 'font-size': 11 }, g).textContent = 'soleil';
+  const cross = el('line', { y1: 0, y2: f.ih, stroke: '#888', opacity: 0 }, g);
+  const dot = el('circle', { r: 4.5, fill: 'var(--series-1)', stroke: '#191919', 'stroke-width': 2, opacity: 0 }, g);
+  const hit = el('rect', { x: 0, y: 0, width: f.iw, height: f.ih, fill: 'transparent' }, g);
+  hit.addEventListener('mousemove', e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * (f.W / r.width) - f.m.l;
+    let k = 0; pts.forEach((p, i) => { if (Math.abs(p[0] - mx) < Math.abs(pts[k][0] - mx)) k = i; });
+    cross.setAttribute('x1', pts[k][0]); cross.setAttribute('x2', pts[k][0]); cross.setAttribute('opacity', 1);
+    dot.setAttribute('cx', pts[k][0]); dot.setAttribute('cy', pts[k][1]); dot.setAttribute('opacity', 1);
+    const d = data[k];
+    tipAt(tip, card, e, `Élévation ${d.el0}° → ${d.el1}°<br><b>${fmt(d.mean, 3)} u.r.</b>`);
+  });
+  hit.addEventListener('mouseleave', () => { tip.style.opacity = 0; cross.setAttribute('opacity', 0); dot.setAttribute('opacity', 0); });
+  $('profTable').innerHTML = '<tr><th>Bande d\'élévation</th><th>Luminance moyenne (u.r.)</th></tr>' +
+    data.map(d => `<tr><td>${d.el0}° → ${d.el1}°</td><td>${fmt(d.mean, 4)}</td></tr>`).join('');
+}
+
+/* ---------------- loading ---------------- */
+const loader = new RGBELoader().setDataType(THREE.FloatType);
+function useTexture(tex, name) {
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  if (scene.background) scene.background.dispose();
+  scene.background = tex;
+  state = computeKPIs(tex.image); state.img = tex.image;
+  sunMarker.position.copy(state.sunDir.clone().multiplyScalar(50));
+  $('loading').style.display = 'none';
+  $('subtitle').textContent = `${name} · ${state.W} × ${state.H} px · Radiance RGBE`;
+  // start view looking at the sun
+  camera.position.copy(state.sunDir.clone().setY(0).normalize().multiplyScalar(-0.01)); controls.update();
+  renderAll();
+}
+function renderAll() { renderKPIs(); drawPano(); drawHist(); drawProfile(); }
+
+loader.load(DEFAULT_HDR, t => useTexture(t, 'Qwantani — mid-morning (1k)'), undefined,
+  () => { $('loading').textContent = 'Impossible de charger la HDRI (servez la page via HTTP, pas file://).'; });
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('loading').style.display = 'flex'; $('loading').textContent = 'Analyse…';
+  const buf = await f.arrayBuffer();
+  const url = URL.createObjectURL(new Blob([buf]));
+  loader.load(url, t => { URL.revokeObjectURL(url); useTexture(t, f.name); });
+});
+
+$('exposure').addEventListener('input', e => {
+  const v = +e.target.value; $('expOut').textContent = (v >= 0 ? '+' : '') + v.toFixed(1) + ' EV';
+  renderer.toneMappingExposure = 2 ** v; if (state) drawPano();
+});
+$('north').addEventListener('input', e => { $('northOut').textContent = e.target.value + '°'; if (state) { renderKPIs(); drawPano(); } });
+$('showSun').addEventListener('change', e => { sunMarker.visible = e.target.checked; if (state) drawPano(); });
+$('autoRotate').addEventListener('change', e => { controls.autoRotate = e.target.checked; controls.autoRotateSpeed = 0.6; });
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => state && (drawHist(), drawProfile()), 150); });
+</script>
+</body>
+</html>
